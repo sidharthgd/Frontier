@@ -160,18 +160,27 @@ down *how* PPO does this: it holds admission rather than let a cache-cold call e
 prefix.) **e2e follows the cache hit rate
 almost monotonically**:
 
-| c10 policy | TL hit rate | TL uncached prefill / episode | TL calls preempted | TL e2e mean | FI hit rate | FI calls preempted | FI e2e mean |
+| c10 policy | TL hit rate | TL uncached prompt at first admission / episode | TL calls preempted | TL e2e mean | FI hit rate | FI calls preempted | FI e2e mean |
 |---|---|---|---|---|---|---|---|
-| FCFS | 74.8% | 4.27 M tok | 15.7% | 71.1 s | 78.9% | 8.4% | 53.2 s |
-| pure e2e+0.02sq @10 (tail-capped) | 74.4% | 4.35 M | 17.6% | 72.5 s | 79.5% | 8.1% | 51.9 s |
-| rel30 | 76.0% | 4.08 M | 13.5% | 68.2 s | 79.4% | 7.7% | 51.4 s |
-| age200 | 76.3% | 4.03 M | 12.3% | 66.4 s | 80.1% | 6.7% | 49.5 s |
-| plain SJF | 76.9% | 3.92 M | 11.2% | 65.7 s | 80.3% | 6.6% | 50.3 s |
-| pure e2e+1h s1 @40 | 77.5% | 3.81 M | 9.6% | 63.0 s | 81.1% | 6.1% | 48.4 s |
-| **pure e2e+1h @20** | **78.1%** | **3.72 M (−13%)** | **10.6%** | **62.8 s** | **81.3%** | 6.4% | **48.1 s** |
+| FCFS | 66.1% | 5.76 M tok | 15.7% | 71.1 s | 72.7% | 8.4% | 53.2 s |
+| pure e2e+0.02sq @10 (tail-capped) | 68.0% | 5.44 M | 17.6% | 72.5 s | 75.5% | 8.1% | 51.9 s |
+| rel30 | 72.2% | 4.73 M | 13.5% | 68.2 s | 77.0% | 7.7% | 51.4 s |
+| age200 | 73.2% | 4.55 M | 12.3% | 66.4 s | 78.0% | 6.7% | 49.5 s |
+| plain SJF | 74.2% | 4.38 M | 11.2% | 65.7 s | 78.4% | 6.6% | 50.3 s |
+| pure e2e+1h s1 @40 | 75.0% | 4.25 M | 9.6% | 63.0 s | 79.0% | 6.1% | 48.4 s |
+| **pure e2e+1h @20** | **74.9%** | **4.25 M (−26%)** | **10.6%** | **62.8 s** | **78.9%** | 6.4% | **48.1 s** |
 
-**PPO's advantage over the heuristics is better locality.** It recomputes 8% less prefill than age200 and 5%
-less than plain SJF. It also has a third fewer preempted calls than FCFS.
+Hit rate is cached prompt tokens over prompt tokens, scored calls, with a call's hit taken at its first
+admission, as vLLM reports it (`Request.num_cached_tokens`). Until 2026-12-09 Frontier overwrote it at each
+re-admission, so a preempted call reported the hit of its last admission, often its own recomputed prefix.
+That overstated the hit rate most for the policies that preempt most (FCFS: 74.8% → 66.1% on TL), and
+changed nothing else: latencies, restarts and arrivals are identical on every row
+(`final_eval_c10_firsthit/`, 18 seeds; one episode of the 0.02sq checkpoint, TL seed 1000004, diverged
+in its rerun on a different CPU). The uncached column is the same first-admission count, so it leaves out
+recompute after preemption.
+
+**PPO's advantage over the heuristics is better locality.** It admits 7% fewer uncached prompt tokens than
+age200 and 3% fewer than plain SJF. It also has a third fewer preempted calls than FCFS.
 
 **2. The closed loop compounds it.** A call that finishes sooner brings that agent's next call back sooner,
 while its prefix is still resident, so the hit rate rises further. Serving the small, cached, fast calls
@@ -249,12 +258,12 @@ paired against the final-eval runs):
 
 | change vs FCFS: e2e mean / p50 / p95 / p99 | TL c10 | FI c10 | TL c8 | FI c8 | TTFT p100 TL / FI c10 | hit rate TL c10 |
 |---|---|---|---|---|---|---|
-| plain SJF | −7.5 / −10.7 / −3.4 / −5.3% | −5.4 / −1.0 / −5.2 / −8.0% | −2.8 / +1.3 / −1.8 / −6.2% | −1.8 / +1.3 / −1.3 / −0.7% | 844 / 2,023 s | 76.9% |
-| pure e2e+1h @20 | −11.7 / −13.1 / −7.7 / −9.5% | −9.5 / −1.1 / −6.9 / −15.2% | −3.0 / −0.3 / −2.0 / −3.3% | −3.1 / +0.5 / −0.3 / −0.1% | 447 / 484 s | 78.1% |
-| SJF + 10% KV watermark | +25.8 / −1.0 / +36.4 / +35.3% | +14.4 / −2.4 / +21.3 / +37.6% | +1.7 / +0.3 / +3.6 / +3.1% | +4.7 / +1.4 / +6.7 / +13.6% | 751 / 1,274 s | 72.5% |
-| **cache-protecting SJF** | **−13.3 / −15.0 / −8.3 / −14.2%** | **−10.4 / −3.4 / −7.2 / −15.4%** | −3.4 / +0.3 / −3.7 / −3.3% | −2.3 / +1.0 / −1.4 / +0.0% | 366 / 1,416 s | 78.8% |
+| plain SJF | −7.5 / −10.7 / −3.4 / −5.3% | −5.4 / −1.0 / −5.2 / −8.0% | −2.8 / +1.3 / −1.8 / −6.2% | −1.8 / +1.3 / −1.3 / −0.7% | 844 / 2,023 s | 74.2% |
+| pure e2e+1h @20 | −11.7 / −13.1 / −7.7 / −9.5% | −9.5 / −1.1 / −6.9 / −15.2% | −3.0 / −0.3 / −2.0 / −3.3% | −3.1 / +0.5 / −0.3 / −0.1% | 447 / 484 s | 74.9% |
+| SJF + 10% KV watermark | +25.8 / −1.0 / +36.4 / +35.3% | +14.4 / −2.4 / +21.3 / +37.6% | +1.7 / +0.3 / +3.6 / +3.1% | +4.7 / +1.4 / +6.7 / +13.6% | 751 / 1,274 s | 71.2% |
+| **cache-protecting SJF** | **−13.3 / −15.0 / −8.3 / −14.2%** | **−10.4 / −3.4 / −7.2 / −15.4%** | −3.4 / +0.3 / −3.7 / −3.3% | −2.3 / +1.0 / −1.4 / +0.0% | 366 / 1,416 s | 75.9% |
 
-- **SJF + watermark** holds admission (puts the largest request first) whenever admitting SJF's first request would leave under 10% (or 20%) of KV free. It is much *worse* than FCFS: TL c10 mean +26% (20%: +38%), with a lower hit rate (72.5% / 69.9%) and, at 10%, more restarts. Holding memory for no particular request just idles capacity, so generic headroom isn't the mechanism.
+- **SJF + watermark** holds admission (puts the largest request first) whenever admitting SJF's first request would leave under 10% (or 20%) of KV free. It is much *worse* than FCFS: TL c10 mean +26% (20%: +38%), with a lower hit rate (71.2% / 68.9%, against plain SJF's 74.2%) and, at 10%, more restarts. Holding memory for no particular request just idles capacity, so generic headroom isn't the mechanism.
 - **Cache-protecting SJF** puts the waiting request with the most idle cached blocks first (if any has some) and orders the rest by plain SJF. Its first choice matches PPO's at 99.7–99.9% of decide calls (plain SJF matches at 67–74%). It is statistically tied with PPO on every workload (TL c10 vs PPO: mean −1.9% [−4, +1], p50 −2.1% [−5, +2], p95 −0.7% [−5, +6]; FI c10: −1.0% / −2.3% / −0.4%, all intervals include zero). At c10 it beats plain SJF (TL mean −6.3% [−8, −4], p50 −4.8% [−7, −0]; FI mean −5.2% [−8, −3]). At c8 it is within noise of plain SJF.
 - **Its tail is no better than PPO's.** The worst TTFT is 366 s on TL c10 but 1,416 s on FI c10. It has no aging at all, so a deployable version would add rel30-style aging for the non-cached requests.
 
@@ -304,10 +313,12 @@ no forward pass, only the prefix-cache lookups vLLM already does.
 | | c8 (TL / FI) | c10 (TL / FI) |
 |---|---|---|
 | FCFS median TTFT | 0.3 / 0.1 s | 1.5 / 0.2 s |
-| FCFS cache hit rate | 86.9% / 86.9% | 74.8% / 78.9% |
+| FCFS cache hit rate | 86.9% / 86.9%* | 66.1% / 72.7% |
 | FCFS calls preempted | 2.6% / 2.0% | 15.7% / 8.4% |
-| hit-rate spread across the 33 policies | 86.3–87.8% | 72–78% / 78–82% (diverged 0.05sq run: 66% TL) |
+| hit-rate spread | 86.3–87.8%* (33 policies) | 66–76% / 73–79% (the 10 policies rerun) |
 | best median-e2e change vs FCFS | −1.7% (TL), −0.8% (FI) | −14.5% (TL), −5.1% (FI) |
+
+\* c8 hit rates still use the last-admission count (see the hit-rate note above). c8 preempts 2–3% of calls, so the correction there is small.
 
 **At c8 there is little contention, so ordering barely matters.**
 - KV memory mostly holds every active agent's prefix, and the hit rate is about 87% whatever the policy.
