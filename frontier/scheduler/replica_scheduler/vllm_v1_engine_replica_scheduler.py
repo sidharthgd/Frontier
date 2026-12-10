@@ -1233,6 +1233,7 @@ class VLLMv1EngineReplicaScheduler(
             # keeps that step's sample pending. As in vLLM, this admission is
             # sized without it, and the step's end appends it at the time its
             # output arrives, before this admission's step can end.
+            request.record_admission_hit(prefix_cached_tokens)
             if prefix_cached_tokens > 0:
                 request.on_cache_hit(prefix_cached_tokens)
             self._advance_scheduler_num_computed_tokens(request, num_new_tokens)

@@ -92,13 +92,18 @@ def test_preempted_prefix_recovery_allows_one_scheduled_cache_hit() -> None:
         num_decode_tokens=1,
         block_hash_ids=[11],
     )
+    # its first admission found nothing cached
+    recovery_request.record_admission_hit(0)
     recovery_request._scheduled = True
     recovery_request._preempted = True
 
+    recovery_request.record_admission_hit(16)
     recovery_request.on_cache_hit(16)
 
+    # the hit resumes the prefill, but, as vLLM's num_cached_tokens, the
+    # reported hit stays the first admission's
     assert recovery_request.num_processed_tokens == 16
-    assert recovery_request.num_prefill_tokens_cached == 16
+    assert recovery_request.num_prefill_tokens_cached == 0
 
     duplicate_request = Request(
         arrived_at=0.0,

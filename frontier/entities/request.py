@@ -114,6 +114,7 @@ class Request(BaseEntity):
         self.block_hash_ids_cover_output = False
         self._cohort = cohort
         self._num_prefill_tokens_cached = 0
+        self._prefill_hit_recorded = False
 
         # Multi-round scheduling support for pingpong-pipeline mode
         # Each cluster can have multiple scheduling rounds (for different layers)
@@ -613,7 +614,16 @@ class Request(BaseEntity):
                 f"Request {self._id} already has processed tokens: {self._num_processed_tokens}"
             )
         self._num_processed_tokens = int(num_tokens_cached)
-        self._num_prefill_tokens_cached = int(num_tokens_cached)
+
+    def record_admission_hit(self, num_tokens_cached: int) -> None:
+        """Report the prefix-cache hit of an admission, zero included. As
+        vLLM's Request.num_cached_tokens, only the first admission counts: a
+        victim preempted during its prefill is admitted again with a hit that
+        covers the chunks it computed itself, which resumes its prefill
+        (on_cache_hit) but is not reported."""
+        if not self._prefill_hit_recorded:
+            self._num_prefill_tokens_cached = int(num_tokens_cached)
+            self._prefill_hit_recorded = True
 
     # Preemption tracking accessor methods
     def get_preemption_count(self, cluster_type: ClusterType) -> int:
@@ -1873,6 +1883,7 @@ class Request(BaseEntity):
         self._kv_cache_transfer_start_time = None
         self._kv_cache_transfer_end_time = None
         self._num_prefill_tokens_cached = 0
+        self._prefill_hit_recorded = False
 
         self._scheduled = False
         self._preempted = False
@@ -1969,6 +1980,7 @@ class Request(BaseEntity):
     def _reset_runtime_state_for_next_thinking_round(self) -> None:
         self._num_processed_tokens = 0
         self._num_prefill_tokens_cached = 0
+        self._prefill_hit_recorded = False
         self._completed_at = 0
         self._prefill_completed_at = 0
         self._latest_stage_scheduled_at = 0
@@ -2035,5 +2047,6 @@ class Request(BaseEntity):
         self._num_decode_tokens = next_round_plan.num_decode_tokens
         self._num_processed_tokens = 0
         self._num_prefill_tokens_cached = 0
+        self._prefill_hit_recorded = False
         self._is_prefill_complete = False
         self._prefill_completed_at = 0
