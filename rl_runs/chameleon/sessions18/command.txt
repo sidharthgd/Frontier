@@ -1,0 +1,2 @@
+PYTHONPATH=. .venv/bin/python scripts/rl/ttft_tail_anatomy.py --config rl_runs/chameleon/sessions18/config.yaml --output rl_runs/chameleon/sessions18/requests.csv --workers 4 --seeds 1000000 1000001 1000002 1000003 1000004 1000005 1000006 1000007 1000008 1000009 1000010 1000011 1000012 1000013 1000014 1000015 1000016 1000017 --policies fcfs sjf_prefill_tokens sjf_prefill_tokens_age200 sjf_prefill_tokens_rel30 cpsjf lpm_age200 ckpt:rl_runs/chameleon/ppo_pure_e2e_w1/best.pt
+# resumed 2026-12-12 06:45 with --workers 10 (finished tasks are skipped)

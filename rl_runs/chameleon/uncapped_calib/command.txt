@@ -1,0 +1,5 @@
+# first pass (config_10_16_24_32.yaml; stopped after u10 and part of u16: u16 already thrashes)
+PYTHONPATH=. .venv/bin/python scripts/rl/ttft_tail_anatomy.py --config rl_runs/chameleon/uncapped_calib/config_10_16_24_32.yaml --output rl_runs/chameleon/uncapped_calib/requests.csv --workers 5 --seeds 1000000 1000001 1000002 --policies fcfs
+# second pass, 11-14 agents
+PYTHONPATH=. .venv/bin/python scripts/rl/ttft_tail_anatomy.py --config rl_runs/chameleon/uncapped_calib/config.yaml --output rl_runs/chameleon/uncapped_calib/requests.csv --workers 5 --seeds 1000000 1000001 1000002 --policies fcfs
+# second pass stopped after u12 (u13: 2 seeds); u11-u12 bracket capped c10 load

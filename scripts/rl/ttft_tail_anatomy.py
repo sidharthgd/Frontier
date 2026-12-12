@@ -9,10 +9,16 @@ checkpoints on the frontier_concurrency eval workloads:
         --policies fcfs sjf_prefill_tokens_age200 ckpt:rl_runs/.../best.pt
 
 Writes one row per scored request (workload, seed, policy, ttft, queue,
-service, restarts, prompt, cached, decode, session position).
+service, restarts, prompt, cached, decode, session position, trace row id
+and trace session).
+
+Besides baseline names and ckpt:<path>, --policies takes cpsjf
+(cache-protecting SJF), wmsjf<fraction> (watermark SJF) and lpm[_age<rate>]
+(SGLang-style longest prefix match, optionally with absolute aging).
 """
 
 import argparse
+import copy
 import os
 import sys
 
@@ -98,6 +104,46 @@ def _cache_protecting_sjf():
     return CacheProtectingSJF()
 
 
+def _longest_prefix_match(aging):
+    """SGLang's "lpm" schedule policy: waiting requests sorted by the length
+    of their prompt's prefix-cache hit, longest first, ties by arrival. The
+    hit counts every cached block of the prefix, held by a running request or
+    idle. aging > 0 adds aging * (seconds waited) tokens to each request's
+    hit, so a cache-cold request eventually moves ahead (SGLang's LPM has no
+    aging; this mirrors age200's absolute aging, in tokens/s, the other way
+    round)."""
+    from frontier.rl.agents import OracleAgent
+    from frontier.rl.prefix_cache import prefix_cache_view
+
+    class LongestPrefixMatch(OracleAgent):
+        unbounded_priorities = True
+
+        def act_oracle(self, obs, waiting, scheduler):
+            hit = np.array([prefix_cache_view(scheduler._scheduler, r._request)[0] for r in waiting], dtype=float)
+            key = -(hit + aging * (obs.time - obs.arrival_times))
+            order = np.lexsort((obs.request_ids, obs.arrival_times, key))
+            ranks = np.empty(len(order), dtype=np.int64)
+            ranks[order] = np.arange(len(order))
+            return ranks, {}
+
+    return LongestPrefixMatch()
+
+
+def _trace_sessions(env, seed):
+    """Trace session of each trace row (request id) of a closed-loop
+    workload, regenerated from the workload's generator config: the replay
+    trace keeps only the agent (session_id)."""
+    from frontier.rl.frontier_env import _set_workload_seed
+    from frontier.rl.workload import generate_requests
+
+    config = copy.deepcopy(env._config.request_generator_config)
+    _set_workload_seed(config, seed)
+    requests = generate_requests(config)
+    # FrontierEnv.workload_trace sorts by arrival (stable): row k is order[k]
+    order = np.argsort([r.arrived_at for r in requests], kind="stable")
+    return np.array([getattr(requests[i], "trace_session", -1) for i in order])
+
+
 def _agent(name, seed):
     from frontier.rl.agents import baseline_agent
     from frontier.rl.torch_agent import TorchAgent
@@ -105,6 +151,8 @@ def _agent(name, seed):
 
     if name == "cpsjf":
         return _cache_protecting_sjf()
+    if name == "lpm" or name.startswith("lpm_age"):
+        return _longest_prefix_match(float(name[len("lpm_age"):]) if name != "lpm" else 0.0)
     if name.startswith("wmsjf"):
         return _watermark_sjf(float(name[len("wmsjf"):]))
     if not name.startswith("ckpt:"):
@@ -125,6 +173,7 @@ def _run(task):
         )
     env = s["envs"][workload]
     rows = []
+    trace_session = _trace_sessions(env, seed)
     for policy in policies:
         episode = env.run_episode(_agent(policy, seed), seed, reward_config=RewardConfig())
         admitted_at = {}
@@ -157,6 +206,8 @@ def _run(task):
                     "session_position": position.get(r.id, -1),
                     "session": -1 if r.session_id is None else r.session_id,
                     "arrived": r.arrived_at,
+                    "id": r.id,
+                    "trace_session": trace_session[r.id],
                 }
             )
     return rows

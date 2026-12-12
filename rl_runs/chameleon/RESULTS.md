@@ -8,6 +8,12 @@ Final evaluation, 2026-11-22. 18 eval seeds × 4 eval workloads, 33 policies: 4 
 - **Appendix:** TTFT and e2e p50 / p95 / p99 / p100 for every policy on all four workloads are in `final_eval18/appendix.md` (from `final_eval_appendix.py`; raw numbers in `final_eval18/quantiles.csv`).
 - **Decision-level study of pure e2e+1h @20** (what its rankings do, and when they can be skipped): `decisions18/tables.txt`, from `scripts/rl/decision_anatomy.py`, `decision_analysis.py` and `head_agreement.py`. Per-episode latencies are in `decisions18/requests.csv.gz`; the per-call logs (`decisions.csv`, `queue.csv`, about 1 GB) stayed on the laptop.
 - **Heuristics derived from it:** watermark SJF (`watermark18/`) and cache-protecting SJF (`cpsjf18/`), compared in `watermark18/tables.txt` (from `watermark_compare.py`).
+- **More appendices:**
+  - throughput (calls/min, tokens/s, per-agent calls/min) for every policy: `final_eval18/appendix_throughput.md` (from `final_eval_throughput.py`);
+  - per-agent completion time and latency: `final_eval18/appendix_sessions.md` (from `final_eval_sessions.py`);
+  - whole-session time, scored over a 4 h window: `sessions18/appendix_sessions.md` (from `final_eval_sessions.py sessions18`);
+  - uncapped think times at matched load: `uncapped18/appendix_uncapped.md` (from `final_eval_uncapped.py`).
+- **SGLang's longest-prefix-match baseline** (`lpm18/`, section "A production baseline: SGLang's longest prefix match").
 - Chronological log of every run and decision: `PLAN.md`.
 
 Bracketed ranges are 90% seed-bootstrap intervals: seeds resampled with replacement, and paired, so both
@@ -46,6 +52,10 @@ heuristic we started with, and the result reproduces across two training seeds.*
 - **vs FCFS on TraceLab c10:** −13% median e2e, −8% p95, −10% p99, −12% mean and −10% median time per agent.
 - **vs the aging heuristics:** it beats age200 and rel30 on mean and median e2e with intervals that exclude zero. On TL c10 it also beats them on e2e p95: −7.7% [−12, −2] vs age200 and −6.3% [−10, −1] vs rel30.
 - **vs plain SJF:** it matches plain SJF's median and beats its mean (and its TL c10 p95, −4.4% [−9, −0]). Plain SJF starves calls for up to 2,023 s, while PPO's worst wait is 447–484 s.
+
+**But an existing production heuristic ties it.** SGLang's longest-prefix-match order (LPM: the waiting call
+with the longest cached prefix first), with aging added, is statistically tied with PPO on every c10 e2e
+statistic, and it has a better worst-case TTFT (section "A production baseline").
 
 **What PPO learned turns out to be a one-line rule, and that rule matches it** (section "What the policy
 actually does").
@@ -209,7 +219,9 @@ policy runs, every waiting request's level, uncached and cached tokens, idle cac
 restarts, and what admission then did. The instrumented run reproduces the final-eval latencies exactly.
 
 **1. Most calls can't change anything.** vLLM calls the sort on every non-empty waiting queue, each
-iteration (about every 50 ms of simulated time). Each call is classified before the policy runs:
+iteration. The median simulated gap between calls is about 50 ms: that is the predicted GPU time of one engine
+step (a prefill chunk plus the running decodes), not time spent assembling the batch. Each call is classified
+before the policy runs:
 
 | share of calls | blocked (no token budget / batch full) | nofit (no waiting request fits the free KV) | single (1 waiting, fits) | decide |
 |---|---|---|---|---|
@@ -227,6 +239,31 @@ one request that would fit, and plain SJF's first request would fit in 26–34% 
 are the exception. So a pairwise model of PPO's ranking needs the "fits now" bit: requests that fit are ranked
 *behind* (`decisions18/tables.txt` §6, logistic CV accuracy 97.6–99.6% with cache state and fit, against 74–88%
 for uncached size alone).
+
+**How a hold works: a waiting request can't evict a running one.** In vLLM v1 (which Frontier's
+`VLLMv1EngineReplicaScheduler` follows) each scheduler step has two phases, and only the first can preempt:
+- **Phase 1, running requests** (`_schedule_running_requests`). Each running request needs KV blocks for its next
+  decode token or prefill chunk. If none are free, the scheduler preempts a running request: the one with the
+  largest (priority, arrival) in priority mode, possibly the requester itself. The victim's blocks are freed and it
+  goes back to the waiting queue to recompute. If anything was preempted, phase 2 is skipped this step.
+- **Phase 2, waiting requests** (`_schedule_waiting_requests`). The policy's priorities sort the waiting queue,
+  and admission takes requests from the front. For each one it asks whether that request's next chunk fits in the
+  free blocks (`can_allocate_slots`). If not, **admission stops** (`break`, not `continue`): requests behind it
+  are not tried, even if they would fit, and no running request is preempted for it. It waits for running
+  requests to finish or be preempted in a later phase 1.
+
+So putting a request that doesn't fit at the front admits nothing this step. That is vLLM's normal
+head-of-line behavior; FCFS hits it whenever the oldest request is too big. PPO uses it on purpose.
+
+What admission *does* evict is **cached blocks**, not requests. A finished or preempted request's blocks go
+to the free queue but keep their prefix-cache entry, so a later call with the same prefix can reuse them. These
+idle cached blocks count as free. Allocating new blocks takes them from the front of the free queue, oldest freed
+first, and drops their cache entries (`get_new_blocks`). Admitting a cache-cold request therefore erases idle
+prefixes, including those of agents whose next call is waiting in the queue. The waiting call with the idle
+prefix often can't fit itself: its hit blocks don't count as room for it, since its admission takes them off the
+free queue (`can_allocate_slots`: new blocks ≤ free − its idle hit blocks). By putting that call first, PPO keeps
+anything else from being admitted and taking those blocks. Once enough running requests finish, the cached call
+is admitted with its prefix intact.
 
 **3. What it holds out for.** At those holds, the head of PPO's queue, compared with the smallest request that
 would fit (TL c10; FI c10 is similar):
@@ -273,6 +310,96 @@ only state vLLM already has (prefix-cache lookups and the free-block queue), and
 than designed. Caveat: cache-protecting SJF was designed after looking at PPO's decisions on these same 18 seeds.
 It has no tuned parameters, but a fresh seed set would be the clean test.
 
+## A production baseline: SGLang's longest prefix match
+
+SGLang's `lpm` schedule policy orders the waiting queue by the length of each request's prefix-cache hit,
+longest first. It is the inverse view of uncached-prompt SJF: SJF puts the smallest *uncached* work first, LPM
+the largest *cached* prefix. We ran it as is (`lpm`) and with absolute aging (`lpm_age200`: hit + 200 tokens per
+second waited, so a cache-cold call gains a 50k-token "hit" after 250 s). SGLang's LPM has no aging; the
+aging term mirrors age200 and was not tuned. Same 18 seeds as the final eval (`lpm18/`; the policies are in
+`scripts/rl/ttft_tail_anatomy.py`).
+
+| c10, change vs FCFS | TL e2e mean / p50 / p95 / p99 | FI e2e mean / p50 / p95 / p99 | TTFT p100 TL / FI | calls past FCFS's worst TTFT, TL / FI | hit rate TL / FI | calls preempted TL / FI |
+|---|---|---|---|---|---|---|
+| FCFS (absolute) | 71.1 / 31.3 / 253 / 633 s | 53.2 / 18.2 / 204 / 508 s | 149 / 139 s | 0 / 0 | 66.1% / 72.7% | 15.7% / 8.4% |
+| plain SJF | −7.5 / −10.7 / −3.4 / −5.3% | −5.4 / −1.0 / −5.2 / −8.0% | 844 / 2,023 s | 35 / 33 | 74.2% / 78.4% | 11.2% / 6.6% |
+| rel30 | −4.0 / −6.9 / −1.4 / −4.6% | −3.3 / +0.8 / −3.3 / −1.1% | 210 / 229 s | 11 / 20 | 72.2% / 77.0% | 13.5% / 7.7% |
+| cache-protecting SJF | −13.3 / −15.0 / −8.3 / −14.2% | −10.4 / −3.4 / −7.2 / −15.4% | 366 / 1,416 s | 47 / 37 | 75.9% / 79.1% | 10.0% / 5.8% |
+| **LPM** | −11.5 / −14.9 / −4.6 / −12.2% | −6.6 / −2.9 / −4.7 / −7.0% | 489 / 1,324 s | 61 / 48 | 75.4% / 78.5% | 8.2% / 5.1% |
+| **LPM + age200** | −10.5 / −14.1 / −9.5 / −10.8% | −9.4 / −4.5 / −4.8 / −15.7% | **260 / 228 s** | 21 / 44 | 75.6% / 79.0% | **8.4% / 5.0%** |
+| pure e2e+1h @20 | −11.7 / −13.1 / −7.7 / −9.5% | −9.5 / −1.1 / −6.9 / −15.2% | 447 / 484 s | 28 / 41 | 74.9% / 78.9% | 10.6% / 6.4% |
+
+Head to head, paired by seed (PPO relative to LPM + age200; negative means PPO is faster):
+
+| | mean | p50 | p95 | p99 |
+|---|---|---|---|---|
+| TL c10 | −1.4% [−4, +1] | +1.1% [−3, +4] | +2.0% [−3, +8] | +1.5% [−3, +4] |
+| FI c10 | −0.1% [−2, +2] | +3.6% [+0, +10] | −2.2% [−8, +3] | +0.6% [−6, +5] |
+
+- **LPM + age200 is tied with PPO on e2e at c10**, on both traces and at every quantile; every interval but FI's median includes zero, and that one favors LPM. It beats rel30 (TL mean −6.8% [−8, −5], FI −6.4% [−9, −4]) and plain SJF (TL −3.2% [−5, −1], FI −4.3% [−7, −2]).
+- **Its tail is better than PPO's:** worst TTFT 260 / 228 s against 447 / 484 s, and on FI c10 its worst case matches rel30's. The number of calls past FCFS's worst TTFT is about the same as PPO's (21 / 44 against 28 / 41), so it shortens the starvation rather than avoiding it.
+- **Plain LPM has the same e2e gain on TraceLab** but starves like plain SJF (worst TTFT 1,324 s on FI) and gains less on FI's mean and p99. The aging is what makes it deployable.
+- **It preempts least of any policy** (8.4% / 5.0% of calls against PPO's 10.6% / 6.4%), with the same hit rate as PPO and cache-protecting SJF (75–76% TL, 79% FI). Ordering by cached prefix does what PPO's holds do, by a different route: the call with the most cached KV goes first, so it is admitted before a cache-cold call can evict that prefix.
+- **At c8** LPM and LPM + age200 are within ±2% of FCFS on mean and median e2e, like everything else (tied with PPO there too).
+
+**What this changes:** the RL policy's e2e gain is real against FCFS and against the size-based heuristics
+(plain SJF, age200, rel30), but not against the prefix-locality heuristic production servers already use. PPO
+rediscovered cache-aware ordering from scratch; LPM with aging gets the same e2e with a shorter worst case. The
+remaining case for the learned policy is the method (it found the mechanism without being told about prefix
+caching), not a deployable latency gain over LPM + aging.
+
+## Does the 10-minute think cap flatter the gains?
+
+The eval workloads cap each think gap at 600 s. The traces' own gaps are mostly seconds, but 1–2.5% exceed 10
+minutes (up to days). The cap keeps an agent's prefix more likely to be cached at its next call, so it could favour
+the cache-aware policies. `uncapped18/` reruns 7 policies (FCFS, plain SJF, age200, rel30, cache-protecting
+SJF, LPM + age200, pure e2e+1h @20) on the same 18 seeds with the gaps uncapped.
+
+Uncapping also removes load (an agent in a long gap sends nothing), so the run brackets capped c10's load
+instead of keeping 10 agents only. FCFS calibration on 3 seeds put the knee between 10 and 11 agents on TraceLab
+and between 11 and 12 on FreeInference (16 agents thrash: half the calls preempted). Each trace runs at 10
+agents (lighter than capped c10) and at TL 11 / FI 12 (heavier), matched on FCFS's per-call TTFT, preempted share
+and e2e, not on the hit rate the cap might inflate.
+
+| e2e mean, change vs that setting's FCFS | TL capped c10 | TL u10 (lighter) | TL u11 (heavier) | FI capped c10 | FI u10 (lighter) | FI u12 (heavier) |
+|---|---|---|---|---|---|---|
+| FCFS (absolute) | 71.1 s | 62.1 s | 83.2 s | 53.2 s | 41.6 s | 75.2 s |
+| plain SJF | −7.5% | −7.9% | −11.5% | −5.4% | −5.0% | −6.5% |
+| rel30 | −4.0% | −4.7% | −6.5% | −3.3% | −2.9% | +0.6% |
+| cache-protecting SJF | −13.3% | −11.6% | −18.7% | −10.4% | −5.7% | −12.4% |
+| LPM + age200 | −10.5% | −10.9% | −15.6% | −9.4% | −5.3% | −8.0% |
+| pure e2e+1h @20 | −11.7% | −11.0% | −17.0% | −9.5% | −7.6% | −12.8% |
+| FCFS hit rate / preempted | 66% / 16% | 70% / 12% | 56% / 21% | 73% / 8% | 79% / 5% | 56% / 18% |
+
+- **The cap does not flatter PPO or cache-protecting SJF.** Their capped c10 gains lie between their uncapped gains at the lighter and heavier points on both traces (PPO TL −11.0 / −17.0% around −11.7%, FI −7.6 / −12.8% around −9.5%). The gains grow with load as before: FreeInference's 10 uncapped agents are much lighter than capped c10 (FCFS TTFT p99 79 s vs 90 s, 5% preempted vs 8%), and there every gain shrinks, as at c8.
+- **LPM + age200 is the one policy the cap may help a little.** Its capped gain is at the edge of its bracket on TraceLab (−10.5% against −10.9 / −15.6%) and above it on FreeInference (−9.4% against −5.3 / −8.0%).
+- **The cache-aware policies gain more hit rate when uncapped, not less:** at the heavier points FCFS's hit rate falls to 56% and PPO, cache-protecting SJF and LPM + age200 recover 12–16 points of it (against 6–10 points capped).
+- **PPO vs LPM + age200:** tied on capped c10 and at TL u10, slightly ahead at TL u11 (mean −1.7% [−3, −1]) and ahead at FI u12 (mean −5.2% [−8, −2], p50 −6.2% [−11, −2]). LPM + age200's worst TTFT stays 2–3× shorter in every setting (e.g. 322 s against 1,080 s at TL u11). So under heavier, burstier load the learned policy and cache-protecting SJF pull ahead of LPM + aging on e2e, while LPM keeps the better tail.
+- Throughput over the whole window barely moves uncapped (±3%): the window is set by the agents' long gaps, not by the GPU.
+
+## Whole sessions
+
+The 30-call quota rarely holds a whole trace session, so `sessions18/` reruns the same 7 policies at c10 (same
+traces, agents, 600 s think cap and 18 seeds) and scores **whole sessions**: 4 h of simulated time after the
+warm-up, scoring every session that starts after the warm-up and finishes inside the 4 h (`session_score_horizon`
+in `frontier/rl/workload.py`, `SessionScoreWindow` in `frontier/rl/scoring.py`). Policies are compared on the
+sessions complete under all 7 (634 on TraceLab, 298 on FreeInference). Session latency is the sum of the
+session's call e2e; session time adds the trace's fixed think time.
+
+| c10, change vs FCFS | TL session latency mean / p90 | TL session time mean / p50 | TL long third (21+ calls) | FI session latency mean / p90 | FI session time mean / p50 | FI long third (32+ calls) | worst TTFT in any session, TL / FI |
+|---|---|---|---|---|---|---|---|
+| FCFS (absolute) | 1,048 / 2,965 s | 1,435 / 652 s | 2,259 s | 1,751 / 4,430 s | 2,456 / 1,451 s | 3,517 s | 152 / 213 s |
+| plain SJF | −9.3 / −13.5% | −6.8 / −0.1% | −9.6% | −7.2 / −2.9% | −5.1 / −3.4% | −9.2% | 1,041 / 1,874 s |
+| rel30 | −5.1 / −9.5% | −3.7 / −2.0% | −5.6% | −1.5 / −0.3% | −1.1 / +4.1% | −3.3% | 230 / 267 s |
+| cache-protecting SJF | **−14.5 / −18.3%** | **−10.6** / −8.5% | **−16.1%** | −13.1 / −13.9% | −9.4 / −7.8% | −14.7% | 755 / 1,581 s |
+| LPM + age200 | −13.5 / **−20.9%** | −9.8 / **−10.1%** | −14.4% | −12.3 / −14.6% | −8.8 / −0.8% | −13.9% | **343 / 326 s** |
+| pure e2e+1h @20 | −10.1 / −12.4% | −7.4 / −1.5% | −10.6% | −13.1 / −13.7% | −9.4 / −7.2% | −14.7% | 890 / 681 s |
+
+- **The per-call gains carry over to whole sessions, and grow with session length.** Long sessions gain most (−10 to −16% for the cache-aware policies), short ones least (−3 to −8%): a long session's prefix is reused many times, so keeping it cached pays off on every later call. 57–63% of sessions finish faster than under FCFS with the cache-aware policies; 31–36% finish slower.
+- **On TraceLab, PPO trails the two cache-aware heuristics** on whole sessions: session latency +3.9% [+2, +6] vs LPM + age200 and +5.1% [+3, +7] vs cache-protecting SJF (session time +2.7% / +3.6%). On FreeInference all three are tied (within ±1%).
+- **LPM + age200 again has the best tail:** its worst-TTFT call over all sessions is 343 / 326 s, against 890 / 681 s for PPO and 1,041 / 1,874 s for plain SJF. It spreads the waiting more evenly instead: its mean per-session worst TTFT is about as high as PPO's (+23% / +44% vs FCFS).
+- **Censoring:** the 4 h window keeps short and medium sessions and loses most long ones (scored sessions: median 13 / 18 calls; half of all workload calls are in sessions of 75 / 100+ calls). Since the long sessions gain most, these numbers probably understate the whole-session gain.
+
 ## Deployment cost: can the policy call be skipped?
 
 **Yes, for the calls where no ranking can change the batch, and it can be checked before the policy runs.**
@@ -301,8 +428,11 @@ policy.
 | skipping blocked + nofit (exact) | 3.4 ms (−34%) | 3.2 ms (−35%) | 0.9 ms (−48%) | 1.1 ms (−47%) |
 | decide calls only | 3.3 ms (−37%) | 3.0 ms (−38%) | 0.6 ms (−62%) | 0.8 ms (−58%) |
 
-A call costs about 1.3 ms against a median of about 50 ms between scheduler iterations. On the critical path
-that's about 2.6% of an iteration when it runs. Averaged over time it is 0.2–0.5% of wall time before skipping,
+A call costs about 1.3 ms. The comparison point is the step it sits between: the median simulated gap between
+policy calls is about 50 ms, which is Frontier's predicted GPU execution time for one engine step. The preset
+models no scheduler CPU overhead (`model_cpu_overhead=False`), so batch assembly itself takes zero simulated time;
+in real vLLM it is a small CPU cost per step. If the policy runs synchronously before each step, it adds about
+1.3 ms to a ~50 ms step (2.6%) when it runs. Averaged over time it is 0.2–0.5% of wall time before skipping,
 and 0.1–0.34% after the exact skip. The forward pass is 75% of the cost (0.97 ms for a 2-layer, d=64
 transformer over queue plus running requests, CPU, batch 1), and features are 0.32 ms of Python. Since
 PPO's decisions collapse to cache-protecting SJF, the cheapest deployment is the heuristic itself: it needs

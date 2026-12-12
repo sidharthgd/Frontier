@@ -120,6 +120,11 @@ class SessionTraceRequestGeneratorConfig:
     # with session_concurrency: cap on the think time between a session's
     # calls (sessions.sample_concurrent_workload; None = the trace's)
     max_think_time: Optional[float] = None
+    # with session_concurrency, eval only: score whole trace sessions, those
+    # starting after session_warmup and finishing within this many seconds
+    # after it (frontier/rl/scoring.py SessionScoreWindow), instead of a
+    # per-agent quota; num_requests then only sets how many calls are generated
+    session_score_horizon: Optional[float] = None
     # synthetic:random: (low, high) of its log-uniform load multiplier on qps
     # or session_concurrency (frontier/trace_prep/synthetic.py; None = 0.5-2x)
     load_range: Optional[Tuple[float, float]] = None
@@ -460,6 +465,9 @@ def _session_requests(config: SessionTraceRequestGeneratorConfig) -> List[Worklo
         request.think_time = None if think_time != think_time else float(think_time)
         # warm-up call (session_warmup): simulated, not scored
         request.warmup = int(getattr(row, "warmup", 0) or 0)
+        # which trace session the call is from (closed-loop workloads; the
+        # agent is session_id), for session-level metrics
+        request.trace_session = int(getattr(row, "trace_session", -1))
         requests.append(request)
     return requests
 
@@ -537,6 +545,7 @@ def make_request_generator_config(
     session_gap: float = 30.0,
     max_think_time: Optional[float] = None,
     load_range: Optional[Tuple[float, float]] = None,
+    session_score_horizon: Optional[float] = None,
 ):
     """
     The workload: request lengths from `trace_file` (a TRACE_FILES name or a
@@ -568,8 +577,10 @@ def make_request_generator_config(
             session_gap=session_gap,
             max_think_time=max_think_time,
             load_range=load_range,
+            session_score_horizon=session_score_horizon,
         )
     assert max_think_time is None, "max_think_time needs arrivals=sessions"
+    assert session_score_horizon is None, "session_score_horizon needs arrivals=sessions"
     assert load_range is None, "load_range needs arrivals=sessions"
     trace_file = _trace_file(trace_file)
     if arrivals == "trace":
@@ -622,6 +633,7 @@ def make_simulation_config(
     session_gap: float = 30.0,
     max_think_time: Optional[float] = None,
     load_range: Optional[Tuple[float, float]] = None,
+    session_score_horizon: Optional[float] = None,
 ) -> SimulationConfig:
     """
     Single-replica config with the workload from make_request_generator_config
@@ -664,6 +676,7 @@ def make_simulation_config(
             session_gap=session_gap,
             max_think_time=max_think_time,
             load_range=load_range,
+            session_score_horizon=session_score_horizon,
         ),
         metrics_config=MetricsConfig(output_dir=output_dir),
     )

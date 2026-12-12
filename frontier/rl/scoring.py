@@ -79,3 +79,55 @@ class ScoreWindow:
                 f"calls arrived after the warm-up; raise CONCURRENT_OVERPROVISION"
             )
         return scored
+
+
+class SessionScoreWindow:
+    """Scores whole trace sessions instead of a per-agent quota (eval only,
+    session_score_horizon): the simulation runs to warmup_s + horizon_s of
+    simulated time, and a session is scored when its first call arrives after
+    the warm-up and its last call completes by the horizon. Sessions still
+    running at the horizon are censored, and so is each agent's last session
+    in the trace, which the workload may have cut short.
+
+    trace_session[i] and agent[i] are request i's trace session and agent
+    (request ids are trace rows)."""
+
+    def __init__(self, simulator, warmup_s: float, horizon_s: float, trace_session, agent) -> None:
+        self._simulator = simulator
+        self.warmup_s = float(warmup_s)
+        self.end_s = self.warmup_s + float(horizon_s)
+        self._session = list(trace_session)
+        self._rows: Dict[Any, list] = {}
+        last: Dict[Any, Any] = {}
+        for i, (s, a) in enumerate(zip(self._session, agent)):
+            self._rows.setdefault(s, []).append(i)
+            last[a] = s
+        self._cut = set(last.values())
+        self._arrived: Dict[int, float] = {}
+        self._completed: Dict[int, float] = {}
+        self.stopped = False
+
+    def saw(self, request) -> None:
+        self._arrived.setdefault(request.id, float(request.arrived_at))
+
+    def maybe_stop(self, completed) -> None:
+        """Stop the simulator at the first completion past the horizon;
+        `completed` maps ids to completion times."""
+        self._completed = completed
+        if not self.stopped and float(self._simulator._time) >= self.end_s:
+            self.stopped = True
+            self._simulator._terminate = True
+
+    def final_ids(self) -> Set[int]:
+        if not self.stopped:
+            warnings.warn(
+                "session_score_horizon: the workload ran out of calls before the "
+                "horizon; raise num_requests"
+            )
+        scored = set()
+        for s, rows in self._rows.items():
+            if s in self._cut or self._arrived.get(rows[0], -1.0) < self.warmup_s:
+                continue
+            if all(self._completed.get(i, float("inf")) <= self.end_s for i in rows):
+                scored.update(rows)
+        return scored

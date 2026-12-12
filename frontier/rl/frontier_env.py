@@ -40,7 +40,7 @@ import os
 from contextlib import contextmanager
 from dataclasses import dataclass
 from math import ceil
-from typing import Any, Dict, Iterator, List, Optional
+from typing import Any, Dict, Iterator, List, Optional, Union
 
 import numpy as np
 import pandas as pd
@@ -86,7 +86,7 @@ from frontier.rl.engine import (
 )
 from frontier.rl.engine import make_simulation_config as frontier_config
 from frontier.rl.prefix_cache import prefill_target_tokens, prefix_cache_view
-from frontier.rl.scoring import ScoreWindow
+from frontier.rl.scoring import ScoreWindow, SessionScoreWindow
 from frontier.rl.scheduler import (
     MIN_WAITING_TO_RECORD,
     PriorityPolicy,
@@ -353,7 +353,7 @@ class _BridgePolicy(PriorityPolicy):
         # (end time, duration, number of requests) per batch
         self.batches: List[tuple] = []
         # session_concurrency: the calls the episode scores (frontier/rl/scoring.py)
-        self.score_window: Optional[ScoreWindow] = None
+        self.score_window: Optional[Union[ScoreWindow, SessionScoreWindow]] = None
 
     def get_priorities(self, waiting, scheduler):
         self._pending = None
@@ -637,7 +637,7 @@ class FrontierEnv(SchedulingEnv):
                 "num_decode_tokens": [r.num_decode_tokens for r in requests],
             }
             # session traces (SessionTraceRequestGenerator): prefix cache keys
-            for name in ("session_id", "block_hash_ids", "think_time", "ids_cover_output", "warmup"):
+            for name in ("session_id", "block_hash_ids", "think_time", "ids_cover_output", "warmup", "trace_session"):
                 if requests and hasattr(requests[0], name):
                     columns[name] = [getattr(r, name) for r in requests]
             frame = pd.DataFrame(columns).sort_values("arrived_at", kind="stable")
@@ -676,7 +676,7 @@ class FrontierEnv(SchedulingEnv):
         )
         trace = self.workload_trace(workload_seed, request_generator_config)
         frame = pd.read_csv(
-            trace, usecols=lambda c: c in ("arrived_at", "warmup", "session_id")
+            trace, usecols=lambda c: c in ("arrived_at", "warmup", "session_id", "trace_session")
         )
         num_requests = len(frame)
         # request ids are trace rows (see below); warm-up calls (session_warmup)
@@ -708,7 +708,16 @@ class FrontierEnv(SchedulingEnv):
             [scheduler] = replica_schedulers(simulator)
             scheduler.set_priority_policy(policy)
             generator_config = request_generator_config or self._config.request_generator_config
-            if getattr(generator_config, "session_concurrency", 0):
+            if getattr(generator_config, "session_score_horizon", None):
+                assert "trace_session" in frame, "session_score_horizon needs a session_concurrency workload"
+                policy.score_window = SessionScoreWindow(
+                    simulator,
+                    generator_config.session_warmup,
+                    generator_config.session_score_horizon,
+                    frame["trace_session"].to_numpy(),
+                    frame["session_id"].to_numpy(),
+                )
+            elif getattr(generator_config, "session_concurrency", 0):
                 # agents = slots actually sampled (synthetic scales the count)
                 num_agents = int(frame["session_id"].nunique())
                 policy.score_window = ScoreWindow.for_workload(
