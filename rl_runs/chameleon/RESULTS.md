@@ -13,7 +13,7 @@ Final evaluation, 2026-11-22. 18 eval seeds × 4 eval workloads, 33 policies: 4 
   - per-agent completion time and latency: `final_eval18/appendix_sessions.md` (from `final_eval_sessions.py`);
   - whole-session time, scored over a 4 h window: `sessions18/appendix_sessions.md` (from `final_eval_sessions.py sessions18`);
   - uncapped think times at matched load: `uncapped18/appendix_uncapped.md` (from `final_eval_uncapped.py`).
-- **SGLang's longest-prefix-match baseline** (`lpm18/`, section "A production baseline: SGLang's longest prefix match").
+- **SGLang's longest-prefix-match baseline** (`lpm18/`; aged cache-protecting SJF in `cpsjf_age18/`; section "A production baseline: SGLang's longest prefix match").
 - **Real vLLM on an A100** (section "Real vLLM: does it hold on an A100?"): 30 runs, c10, 3 seeds. Appendix with pooled quantiles, cache and preemption, throughput, agent time, policy overhead and every seed: `vllm_eval_c10/appendix_vllm.md` (from `vllm_eval_analysis.py`).
 - Chronological log of every run and decision: `PLAN.md`.
 
@@ -398,6 +398,7 @@ aging term mirrors age200 and was not tuned. Same 18 seeds as the final eval (`l
 | **LPM** | −11.5 / −14.9 / −4.6 / −12.2% | −6.6 / −2.9 / −4.7 / −7.0% | 489 / 1,324 s | 61 / 48 | 75.4% / 78.5% | 8.2% / 5.1% |
 | **LPM + age200** | −10.5 / −14.1 / −9.5 / −10.8% | −9.4 / −4.5 / −4.8 / −15.7% | **260 / 228 s** | 21 / 44 | 75.6% / 79.0% | **8.4% / 5.0%** |
 | pure e2e+1h @20 | −11.7 / −13.1 / −7.7 / −9.5% | −9.5 / −1.1 / −6.9 / −15.2% | 447 / 484 s | 28 / 41 | 74.9% / 78.9% | 10.6% / 6.4% |
+| cache-protecting SJF + age200 | −14.0 / −17.3 / −8.1 / −14.8% | −10.1 / −2.6 / −5.5 / −13.3% | 435 / 610 s | 50 / 46 | 76.1% / 79.2% | 10.2% / 6.0% |
 
 Head to head, paired by seed (PPO relative to LPM + age200; negative means PPO is faster):
 
@@ -411,6 +412,17 @@ Head to head, paired by seed (PPO relative to LPM + age200; negative means PPO i
 - **Plain LPM has the same e2e gain on TraceLab** but starves like plain SJF (worst TTFT 1,324 s on FI) and gains less on FI's mean and p99. The aging is what makes it deployable.
 - **It preempts least of any policy** (8.4% / 5.0% of calls against PPO's 10.6% / 6.4%), with the same hit rate as PPO and cache-protecting SJF (75–76% TL, 79% FI). Ordering by cached prefix does what PPO's holds do, by a different route: the call with the most cached KV goes first, so it is admitted before a cache-cold call can evict that prefix.
 - **At c8** LPM and LPM + age200 are within ±2% of FCFS on mean and median e2e, like everything else (tied with PPO there too).
+
+**Aging cache-protecting SJF does not fix its tail** (`cpsjf_age18/`, `cpsjf_age200`: the protected request still
+goes first, and the rest are ordered by aged SJF, uncached prompt minus 200 tokens per second waited). It keeps
+the best e2e of any policy: TL c10 mean −14.0% vs FCFS, −3.9% [−5, −3] vs LPM + age200 and −2.6% [−4, −0] vs PPO;
+FI c10 tied with both (within ±1%). But its worst TTFT is 435 / 610 s (cache-protecting SJF without aging: 366 /
+1,416 s), against 260 / 228 s for LPM + age200, and as many calls pass FCFS's worst TTFT as before (50 / 46).
+The starvation is not mainly the SJF order: 60% of its calls with TTFT over 200 s were preempted at least once
+(LPM + age200: 6%). They are large cache-cold prompts (50–120k tokens) that aging gets admitted, which are then
+preempted under memory pressure and wait again. Why LPM + age200 rarely preempts the same kind of call was not
+investigated; aging the protected slot too, or a guard against preempting long-waiting calls, are the next things
+to try.
 
 **What this changes:** the RL policy's e2e gain is real against FCFS and against the size-based heuristics
 (plain SJF, age200, rel30), but not against the prefix-locality heuristic production servers already use. PPO
@@ -599,7 +611,7 @@ similar tail.
   - It confirms the direction: pure e2e+1h @20 has the best TL c10 per-agent p50 and p90 (−10.5% / −11% vs FCFS). Its worst agent is −9%; pure e2e+2h @30 and e2e+6h @40 do better there, at −14% and −13%.
   - With only 180 agents per workload, and the gain diluted by think time, the per-agent gain is significant against FCFS but only marginal against the heuristics.
 - **Model selection:** `best.pt` was chosen by the training reward on the same 18 eval seeds (see best.pt vs latest.pt above).
-- **Cache-protecting SJF was found by reading PPO's decisions on the eval seeds.** It has no tuned parameters, and its 18-seed comparison is paired against runs from the same seeds. A fresh seed set (and the synthetic training mix) would be the clean confirmation, along with an aging guard for its tail.
+- **Cache-protecting SJF was found by reading PPO's decisions on the eval seeds.** It has no tuned parameters, and its 18-seed comparison is paired against runs from the same seeds. A fresh seed set (and the synthetic training mix) would be the clean confirmation. Absolute aging of its SJF order (`cpsjf_age200`) does not fix its tail; see the LPM section.
 - **Policy cost** is measured in the simulator's Python process on one CPU thread (inside real vLLM a call took about 4 ms, about 3× more; see "Real vLLM"). A production scheduler would batch the forward pass or run it on the GPU's host thread pool, so the per-call numbers are an upper bound for this model size.
 
 ## Appendix

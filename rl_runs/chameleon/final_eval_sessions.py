@@ -1,6 +1,6 @@
 """Session-time appendix for RESULTS.md: how long each agent's scored quota
 and each whole trace session take under every policy, from
-final_eval18/requests.csv (+ cpsjf18/, lpm18/), with the change vs FCFS and
+final_eval18/requests.csv (+ cpsjf18/, lpm18/, cpsjf_age18/), with the change vs FCFS and
 paired seed-bootstrap 90% intervals.
 
 Two units:
@@ -185,7 +185,8 @@ def main():
     config = load_config(os.path.join(REPO, "configs/rl/frontier_concurrency_long.yaml"), [])
     wcs = {w.name: w for w in config.eval_workload_configs()}
     d = load_requests([os.path.join(D, "requests.csv"), os.path.join(ROOT, "cpsjf18", "requests.csv"),
-                       os.path.join(ROOT, "lpm18", "requests.csv")])
+                       os.path.join(ROOT, "lpm18", "requests.csv"),
+                       os.path.join(ROOT, "cpsjf_age18", "requests.csv")])
     d = attach_sessions(d, wcs)
     s = session_table(d)
     a = agent_table(d)
@@ -196,9 +197,10 @@ def main():
 W_ORDER = ["tracelab_c10", "freeinference_c10", "tracelab_c8", "freeinference_c8"]
 SHORT = {"tracelab_c8": "TraceLab c8", "freeinference_c8": "FreeInference c8",
          "tracelab_c10": "TraceLab c10", "freeinference_c10": "FreeInference c10"}
-EXTRA = {"cpsjf": "cache-protecting SJF", "lpm": "LPM (SGLang)", "lpm_age200": "LPM + age200"}
+EXTRA = {"cpsjf": "cache-protecting SJF", "lpm": "LPM (SGLang)", "lpm_age200": "LPM + age200",
+         "cpsjf_age200": "cache-protecting SJF + age200"}
 HEAD = ["fcfs", "sjf_prefill_tokens", "sjf_prefill_tokens_age200", "sjf_prefill_tokens_rel30",
-        "lpm", "lpm_age200", "cpsjf",
+        "lpm", "lpm_age200", "cpsjf", "cpsjf_age200",
         "ckpt:rl_runs/chameleon/ppo_pure_e2e_w1/best.pt", "ckpt:rl_runs/chameleon/ppo_pure_e2e_w1_seed1/best.pt"]
 
 

@@ -12,8 +12,8 @@ Writes one row per scored request (workload, seed, policy, ttft, queue,
 service, restarts, prompt, cached, decode, session position, trace row id
 and trace session).
 
-Besides baseline names and ckpt:<path>, --policies takes cpsjf
-(cache-protecting SJF), wmsjf<fraction> (watermark SJF) and lpm[_age<rate>]
+Besides baseline names and ckpt:<path>, --policies takes cpsjf[_age<rate>]
+(cache-protecting SJF, optionally with absolute aging), wmsjf<fraction> (watermark SJF) and lpm[_age<rate>]
 (SGLang-style longest prefix match, optionally with absolute aging).
 """
 
@@ -63,7 +63,7 @@ def _watermark_sjf(watermark):
         unbounded_priorities = True
 
         def __init__(self):
-            self._sjf = OracleSJFAgent("prefill_tokens")
+            self._sjf = OracleSJFAgent("prefill_tokens", aging=aging)
 
         def act_oracle(self, obs, waiting, scheduler):
             ranks = np.asarray(self._sjf.act_oracle(obs, waiting, scheduler)[0]) + 1
@@ -79,8 +79,9 @@ def _watermark_sjf(watermark):
     return WatermarkSJF()
 
 
-def _cache_protecting_sjf():
-    """Plain SJF, except the waiting request with the most idle cached prefix
+def _cache_protecting_sjf(aging=0.0):
+    """Plain SJF (aged SJF with aging > 0: aging * seconds waited is
+    subtracted from each uncached prompt size, as in sjf_..._age<rate>), except the waiting request with the most idle cached prefix
     blocks (cached KV no running request holds, which the next allocations
     evict) goes first. If it does not fit, admission stops, so no other request
     is admitted at the cost of its prefix; scripts/rl/decision_anatomy.py found
@@ -92,7 +93,7 @@ def _cache_protecting_sjf():
         unbounded_priorities = True
 
         def __init__(self):
-            self._sjf = OracleSJFAgent("prefill_tokens")
+            self._sjf = OracleSJFAgent("prefill_tokens", aging=aging)
 
         def act_oracle(self, obs, waiting, scheduler):
             ranks = np.asarray(self._sjf.act_oracle(obs, waiting, scheduler)[0]) + 1
@@ -149,8 +150,8 @@ def _agent(name, seed):
     from frontier.rl.torch_agent import TorchAgent
     from frontier.rl.train import load_checkpoint
 
-    if name == "cpsjf":
-        return _cache_protecting_sjf()
+    if name == "cpsjf" or name.startswith("cpsjf_age"):
+        return _cache_protecting_sjf(float(name[len("cpsjf_age"):]) if name != "cpsjf" else 0.0)
     if name == "lpm" or name.startswith("lpm_age"):
         return _longest_prefix_match(float(name[len("lpm_age"):]) if name != "lpm" else 0.0)
     if name.startswith("wmsjf"):
