@@ -14,6 +14,7 @@ Final evaluation, 2026-11-22. 18 eval seeds × 4 eval workloads, 33 policies: 4 
   - whole-session time, scored over a 4 h window: `sessions18/appendix_sessions.md` (from `final_eval_sessions.py sessions18`);
   - uncapped think times at matched load: `uncapped18/appendix_uncapped.md` (from `final_eval_uncapped.py`).
 - **SGLang's longest-prefix-match baseline** (`lpm18/`, section "A production baseline: SGLang's longest prefix match").
+- **Real vLLM on an A100** (section "Real vLLM: does it hold on an A100?"): 30 runs, c10, 3 seeds. Appendix with pooled quantiles, cache and preemption, throughput, agent time, policy overhead and every seed: `vllm_eval_c10/appendix_vllm.md` (from `vllm_eval_analysis.py`).
 - Chronological log of every run and decision: `PLAN.md`.
 
 Bracketed ranges are 90% seed-bootstrap intervals: seeds resampled with replacement, and paired, so both
@@ -155,6 +156,75 @@ Not the conclusions, but it sharpens two of them (all quantiles for all policies
 - **e2e p95 is where PPO separates from the heuristics most clearly on TL c10.** None of the three heuristics clears zero against FCFS there, and PPO beats each of them head to head (−4.4% vs plain SJF, −7.7% vs age200, −6.3% vs rel30; intervals exclude zero). On FI c10 the p95 gaps between PPO and the heuristics are 2–4%, with intervals that include zero.
 - **TTFT p95 is not part of the tradeoff.** Reordering makes p95 TTFT much better, and the starvation only appears above p98. The TTFT cost is a property of the last 1–2% of calls.
 - **At c8** the heuristics' and the `best.pt` checkpoints' e2e p95 is within −3.3% to +1.4% of FCFS, the same "ordering barely matters" picture as the median.
+
+## Real vLLM: does it hold on an A100?
+
+**Yes. On real vLLM, PPO's gains, its cache hit rate and its preemption rate all come out close to what
+Frontier predicted, and it has the best mean e2e of the five policies on both traces.**
+
+Setup:
+- **Hardware and software:** one Chameleon A100 80GB serving Llama-3.1-8B-Instruct with vLLM 0.10.2 and FlashInfer. vLLM runs with the same 2,048-token steps, 256 sequences and 28,318 KV blocks as the simulator preset.
+- **Scheduler:** the fork's `RLScheduler` (`../vllm`, branch `rl-scheduler`) runs the policies inside vLLM's own scheduler, at the same hook Frontier uses.
+- **Workloads:** a closed-loop client replays the exported c10 workloads with Frontier's think times and scoring. Prompt tokens are derived from the traces' block ids and outputs are forced, so prefix sharing is exactly the trace's.
+- **Runs:** TraceLab and FreeInference c10, seeds 1000000–1000002, five policies: FCFS, plain SJF, age200, rel30 and PPO = pure e2e+1h @20. That's 30 runs of 1.1–2.9 h each, pooled below to 900 scored calls per policy and workload.
+- **Simulator comparison:** the same seeds and policies from `final_eval_c10_firsthit/`.
+- **Appendix:** `vllm_eval_c10/appendix_vllm.md` (from `vllm_eval_analysis.py`) has pooled TTFT / e2e quantiles, cache and preemption, throughput, agent time, policy overhead and every seed.
+
+**Change vs FCFS, pooled over 3 seeds.** Each cell is real vLLM / Frontier. Hit rate and preempted (share
+of scored calls preempted at least once) are absolute.
+
+| TraceLab c10 | e2e mean | e2e p50 | e2e p99 | TTFT p99 | hit rate | preempted | calls/min | agent time p50 |
+|---|---|---|---|---|---|---|---|---|
+| FCFS (absolute) | 73.1 / 76.1 s | 36.6 / 40.7 s | 674 / 648 s | 94 / 91 s | 63.5 / 63.8% | 15.7 / 17.0% | 3.63 / 3.68 | 3,121 / 2,946 s |
+| plain SJF | −6.6 / −8.1% | −8.2 / −18.6% | −13.0 / −6.0% | +8 / +19% | 71.9 / 72.2% | 12.9 / 12.6% | +14.6 / +5.2% | −13.6 / −11.5% |
+| age200 | −8.5 / −7.9% | −11.7 / −15.5% | −15.3 / −1.0% | +17 / +21% | 72.1 / 70.4% | 11.6 / 12.6% | +10.5 / +5.0% | −17.5 / −5.0% |
+| rel30 | −7.7 / −4.6% | −9.7 / −15.5% | −10.3 / −1.9% | +0 / +13% | 72.1 / 70.1% | 13.9 / 14.7% | +9.9 / +4.5% | −14.1 / −0.8% |
+| **PPO** | **−11.9 / −14.5%** | −10.7 / −22.4% | −14.2 / +0.9% | +35 / +18% | **73.9 / 74.6%** | **10.1 / 9.8%** | +8.0 / +7.3% | **−17.9 / −14.6%** |
+
+| FreeInference c10 | e2e mean | e2e p50 | e2e p99 | TTFT p99 | hit rate | preempted | calls/min | agent time p50 |
+|---|---|---|---|---|---|---|---|---|
+| FCFS (absolute) | 77.6 / 77.0 s | 25.1 / 26.7 s | 684 / 694 s | 118 / 106 s | 64.0 / 64.1% | 15.0 / 13.2% | 2.12 / 2.09 | 2,406 / 2,326 s |
+| plain SJF | −14.7 / −13.0% | −9.2 / −14.6% | −8.0 / +1.2% | +44 / +104% | 74.1 / 75.2% | 8.6 / 9.6% | +13.6 / +8.3% | −10.1 / −5.8% |
+| age200 | −14.0 / −15.5% | −11.0 / −16.8% | −4.0 / −5.3% | +42 / +38% | 74.1 / 75.2% | 9.4 / 8.9% | +12.2 / +16.7% | −11.0 / −7.9% |
+| rel30 | −7.9 / −8.3% | −5.7 / −11.2% | +3.5 / −1.4% | +5 / +19% | 71.1 / 72.6% | 11.3 / 10.4% | +4.6 / +7.4% | −7.3 / −3.3% |
+| **PPO** | **−20.1 / −15.5%** | **−18.8 / −9.9%** | −6.8 / −19.6% | +81 / +100% | **77.5 / 74.8%** | **8.2 / 9.6%** | **+21.4 / +18.9%** | **−12.5 / −10.2%** |
+
+What carries over:
+- **The PPO gain.** Mean e2e is −11.9% (TL) and −20.1% (FI) on real vLLM, against −14.5% and −15.5% simulated. It is the best mean of the five policies on both traces, and the best e2e p95 (−12.7% / −20.9%).
+- **The mechanism.** Pooled hit rates on real vLLM are within 0.7 points (TL) and 2.7 points (FI) of Frontier's for PPO, and within 2 points for every heuristic. Preemption rates are within 2 points. On real vLLM, PPO has the highest hit rate and the fewest preemptions on both traces, as the cache-protection account in "What the policy actually does" predicts. In Frontier it does on TL, while on FI plain SJF and age200 are 0.4 points ahead on hit rate and age200 preempts slightly less.
+- **The TTFT tail cost.** PPO's TTFT p99 is +35% / +81% vs FCFS, and its p100 is 347 s / 320 s, against FCFS's 104 s / 129 s. It's the same tradeoff as in the simulator (+18% / +100%, 372 s / 336 s).
+- **Throughput.** It follows latency, since the workloads are closed-loop. PPO has the best system calls/min on FI (+21.4%) and the best per-agent calls/min on TL (+7.9%); the appendix has the full tables.
+  - On FI, plain SJF has the best per-agent rate (+11.3%, against PPO's +5.2%).
+  - On TL, plain SJF has the highest *system* throughput (+14.6%), but no per-agent gain (+0.0%).
+  - System throughput ends at the last scored completion, so it depends on when the episode's stragglers finish (`final_eval18/appendix_throughput.md`).
+
+What doesn't, at least at 3 seeds:
+- **The margins over the heuristics.** They are small and seed-dependent. On a single seed, a policy's change vs FCFS on real vLLM and in Frontier can differ by up to 24 points, in either direction. On TL seed 1000000, real plain SJF was −11.5% where Frontier had −0.8%. On TL seed 1000001, every heuristic was *slower* than FCFS on real vLLM (+2% to +14%), while Frontier had −7% to −10%.
+- **That spread is the simulator's own sensitivity to timing.** We reran Frontier six times on TL seed 1000000 with ±3% random noise on every predicted step time, a modest stand-in for per-step prediction error that wasn't measured directly. FCFS's mean stayed within 83–89 s. Plain SJF's change vs FCFS ranged from −11.5% to +0.4%, and one noise draw reproduced the real run almost exactly (−11.5% mean, 72.2% hit rate, 11.7% preempted).
+  - The cause is that a call's cache hit depends on exactly which blocks are evicted when the KV cache is full.
+  - Real SJF's whole advantage on that seed came from 23 vs 32 calls losing most of their cache hit, out of 300.
+  - Policy-level comparisons on real hardware therefore need more seeds than the three run here. The per-seed tables are in the appendix.
+- **TL seed 1000001 also has the most data loss.** Four of its five runs lost 1–3 calls each to a client connection bug, fixed from the fifth run on (see the appendix). That seed is also where FCFS was 19% faster on real vLLM than simulated.
+
+**Policy overhead in real vLLM.** Measured in the engine-core process (node CPU, PyTorch on CPU, batch 1)
+while vLLM served each run:
+
+| | FCFS (hook, no model) | SJF variants | PPO |
+|---|---|---|---|
+| per policy call, mean / p99 | 0.14 / 0.26 ms | 0.16–0.17 / 0.26–0.33 ms | 3.9–4.1 / 5.3–6.3 ms |
+| steps where the policy runs (of steps with a waiting queue) | 59–76% | 53–73% | 52–71% |
+| amortized over all those steps (skips cost 0.05–0.06 ms) | 0.11–0.12 ms | 0.11–0.14 ms | 2.2–2.8 ms |
+| share of wall time | 0.04–0.05% | 0.04–0.07% | 0.68% (TL) / 1.28% (FI) |
+
+- **Model cost.** Relative to stock vLLM, which runs no hook, PPO's hook adds 0.7–1.3% of wall time. The model accounts for nearly all of it: PPO minus FCFS is 3.7–4.0 ms per policy call.
+- **Per step.** When the policy runs, those 4 ms delay the next engine step, which is about 47 ms (the median gap between logged steps). Averaged over every step with a waiting queue, that comes to about 2.5 ms.
+- **Versus the offline measurement.** A real policy call costs about 3× the 1.3 ms measured offline on an earlier Chameleon node's CPU ("Deployment cost"). That's probably contention with the engine's own threads in the same process; torch thread settings were not tuned.
+- **It doesn't erase the gain.** Frontier models zero policy cost, and the real PPO runs still matched its predictions.
+- **Cheaper still.** Cache-protecting SJF wasn't run on real vLLM. It needs only the prefix-cache lookups the hook already does, so it should cost about what the SJF variants do (about 0.17 ms per call).
+
+Caveats:
+- **Data and setup:** one GPU and one model. vLLM 0.10.2 carries one backported fix: priority-mode preemption corrupted the KV of a victim already scheduled in the same step (fork 220a6bdd55; upstream vLLM #26661). Before the fix, real PPO preempted 23% of calls against Frontier's 12%, and those runs are excluded (`vllm_eval_buggy_prio/`).
+- **Dropped calls:** 9 calls in 30 runs failed client-side and are left out. That's under 1% of any run's scored calls.
 
 ## Why the TTFT-vs-e2e tradeoff exists
 
@@ -523,14 +593,14 @@ similar tail.
 
 ## Caveats
 
-- **Simulator results:** Frontier, one GPU type and one model. Two real traces at two loads.
+- **Simulator results:** Frontier, one GPU type and one model. Two real traces at two loads. The c10 results for PPO and the four heuristics were rerun on real vLLM (A100, 3 seeds; section "Real vLLM"), where the PPO gain and its cache mechanism held.
 - **The 6-seed pools used during training overstated the gains.** At 6 seeds, pure PPO's TL c10 median e2e was −23% vs FCFS. At 18 seeds it is −13%. FCFS's own median moves from 39.4 s to 31.3 s between the two seed sets. Every number on this page is from the 18-seed evaluation.
 - **Per-call vs per-agent.** Per-call e2e is the headline metric. Per-agent completion time, which also counts the knock-on delay a starved call causes to the rest of that agent's run, is reported alongside it.
   - It confirms the direction: pure e2e+1h @20 has the best TL c10 per-agent p50 and p90 (−10.5% / −11% vs FCFS). Its worst agent is −9%; pure e2e+2h @30 and e2e+6h @40 do better there, at −14% and −13%.
   - With only 180 agents per workload, and the gain diluted by think time, the per-agent gain is significant against FCFS but only marginal against the heuristics.
 - **Model selection:** `best.pt` was chosen by the training reward on the same 18 eval seeds (see best.pt vs latest.pt above).
 - **Cache-protecting SJF was found by reading PPO's decisions on the eval seeds.** It has no tuned parameters, and its 18-seed comparison is paired against runs from the same seeds. A fresh seed set (and the synthetic training mix) would be the clean confirmation, along with an aging guard for its tail.
-- **Policy cost** is measured in the simulator's Python process on one CPU thread. A production scheduler would batch the forward pass or run it on the GPU's host thread pool, so the per-call numbers are an upper bound for this model size.
+- **Policy cost** is measured in the simulator's Python process on one CPU thread (inside real vLLM a call took about 4 ms, about 3× more; see "Real vLLM"). A production scheduler would batch the forward pass or run it on the GPU's host thread pool, so the per-call numbers are an upper bound for this model size.
 
 ## Appendix
 
