@@ -99,6 +99,14 @@ In the RL environment (frontier/rl, a workload in configs/rl/*.yaml):
   frontier: {enable_prefix_caching: true, model: llama3.1-8b, device: a100, ...}
 ```
 
+The final experiments use closed-loop **concurrency** workloads instead of a
+qps window: `session_concurrency: N` runs N agent slots, each playing whole
+sessions back to back (`sessions.sample_concurrent_workload`; sessions are never
+reused, `max_think_time` caps think gaps, `session_warmup` seconds are simulated
+but unscored), and `trace: synthetic:random` generates sessions instead of
+replaying a trace (`synthetic.py`). See configs/rl/frontier_concurrency_long.yaml
+and the top-level README section "RL Scheduling for Agent Workloads".
+
 ## Caveats
 
 - Sessions are closed loop by default. A session's first call in the window
