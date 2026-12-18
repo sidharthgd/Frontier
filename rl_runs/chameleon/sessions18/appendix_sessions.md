@@ -10,7 +10,7 @@ Policies are compared on the sessions complete under every policy listed, per se
 
 ## TraceLab c10
 
-634 sessions complete under every policy (35.2 per seed); per policy FCFS 647, plain SJF 664, age200 657, rel30 650, LPM + age200 694, cache-protecting SJF 693, pure e2e+1h @20 best 677. Median 13 calls per session (mean 21.5, max 258); think time is 27% of FCFS's session time. **Censoring:** the workload's sessions have a median of 14 calls (mean 30), but the long ones hold most of the calls: half of all calls are in sessions of 75 calls or more. The scored sessions have a median of 13: the 4 h window keeps short and medium sessions and loses most long ones, which are scored only when they start early.
+634 sessions complete under every policy (35.2 per seed); per policy FCFS 647, plain SJF 664, age200 657, rel30 650, LPM (SGLang) 698, LPM + age200 694, cache-protecting SJF 693, pure e2e+1h @20 best 677. Median 13 calls per session (mean 21.5, max 258); think time is 27% of FCFS's session time. **Censoring:** the workload's sessions have a median of 14 calls (mean 30), but the long ones hold most of the calls: half of all calls are in sessions of 75 calls or more. The scored sessions have a median of 13: the 4 h window keeps short and medium sessions and loses most long ones, which are scored only when they start early.
 
 **Session time**
 
@@ -20,6 +20,7 @@ Policies are compared on the sessions complete under every policy listed, per se
 | plain SJF | 1,337 s (-6.8% [-9, -5]) | 652 s (-0.1% [-7, +3]) | 3,547 s (-11.8% [-19, -6]) | 9,918 s (+0.8% [-9, +5]) | 12,157 s (-2.9%) |
 | age200 | 1,356 s (-5.5% [-8, -3]) | 624 s (-4.3% [-9, -1]) | 3,668 s (-8.8% [-18, -4]) | 10,134 s (+3.0% [-8, +7]) | 12,400 s (-1.0%) |
 | rel30 | 1,381 s (-3.7% [-5, -3]) | 639 s (-2.0% [-7, +2]) | 3,596 s (-10.5% [-15, -2]) | 9,703 s (-1.4% [-9, +1]) | 12,191 s (-2.6%) |
+| LPM (SGLang) | 1,289 s (-10.1% [-12, -8]) | 603 s (-7.5% [-12, -3]) | 3,580 s (-11.0% [-23, -7]) | 9,145 s (-7.0% [-12, -1]) | 11,687 s (-6.6%) |
 | LPM + age200 | 1,293 s (-9.8% [-12, -8]) | 586 s (-10.1% [-14, -2]) | 3,493 s (-13.1% [-23, -7]) | 9,155 s (-6.9% [-13, +2]) | 11,912 s (-4.8%) |
 | cache-protecting SJF | 1,283 s (-10.6% [-13, -8]) | 597 s (-8.5% [-11, -2]) | 3,472 s (-13.6% [-23, -9]) | 9,129 s (-7.2% [-15, -1]) | 11,795 s (-5.8%) |
 | pure e2e+1h @20 best | 1,329 s (-7.4% [-9, -6]) | 642 s (-1.5% [-10, +2]) | 3,679 s (-8.5% [-20, -4]) | 9,459 s (-3.9% [-13, +1]) | 11,795 s (-5.8%) |
@@ -32,6 +33,7 @@ Policies are compared on the sessions complete under every policy listed, per se
 | plain SJF | 950 s (-9.3% [-12, -7]) | 479 s (-1.9% [-9, +2]) | 2,564 s (-13.5% [-21, -8]) | 6,608 s (-5.7% [-12, -1]) | 9,951 s (-12.4%) |
 | age200 | 969 s (-7.5% [-10, -4]) | 468 s (-4.0% [-11, +1]) | 2,667 s (-10.1% [-17, -6]) | 6,799 s (-3.0% [-13, +4]) | 10,322 s (-9.2%) |
 | rel30 | 994 s (-5.1% [-7, -4]) | 505 s (+3.4% [-3, +6]) | 2,684 s (-9.5% [-16, -4]) | 7,115 s (+1.6% [-8, +3]) | 10,118 s (-10.9%) |
+| LPM (SGLang) | 902 s (-13.9% [-16, -11]) | 478 s (-1.9% [-12, +2]) | 2,342 s (-21.0% [-30, -12]) | 6,241 s (-10.9% [-20, -5]) | 9,507 s (-16.3%) |
 | LPM + age200 | 906 s (-13.5% [-16, -11]) | 469 s (-3.9% [-13, +1]) | 2,344 s (-20.9% [-28, -13]) | 6,103 s (-12.9% [-20, -6]) | 9,519 s (-16.2%) |
 | cache-protecting SJF | 896 s (-14.5% [-17, -12]) | 458 s (-6.2% [-13, -1]) | 2,422 s (-18.3% [-29, -12]) | 6,086 s (-13.1% [-17, -7]) | 10,015 s (-11.9%) |
 | pure e2e+1h @20 best | 942 s (-10.1% [-12, -8]) | 474 s (-2.8% [-12, +3]) | 2,599 s (-12.4% [-23, -8]) | 6,429 s (-8.2% [-13, -4]) | 10,612 s (-6.6%) |
@@ -44,6 +46,7 @@ Policies are compared on the sessions complete under every policy listed, per se
 | plain SJF | 48.0 s (+25.1% [+13, +35]) | 16.4 s (-40.0% [-51, -30]) | 120 s (+20.5% [-2, +47]) | 523 s (+280.9% [+177, +329]) | 1,041 s (+583.5%) |
 | age200 | 38.0 s (-0.9% [-8, +5]) | 16.5 s (-39.6% [-45, -33]) | 109 s (+9.5% [-9, +27]) | 273 s (+98.7% [+63, +123]) | 365 s (+139.9%) |
 | rel30 | 35.7 s (-6.9% [-11, -3]) | 17.7 s (-35.2% [-41, -25]) | 106 s (+6.6% [-4, +17]) | 184 s (+33.7% [+21, +46]) | 230 s (+51.3%) |
+| LPM (SGLang) | 59.8 s (+55.6% [+41, +69]) | 25.1 s (-8.4% [-21, -1]) | 173 s (+73.7% [+28, +105]) | 546 s (+297.3% [+210, +332]) | 739 s (+385.3%) |
 | LPM + age200 | 47.4 s (+23.4% [+15, +32]) | 23.3 s (-14.8% [-29, -7]) | 144 s (+44.9% [+27, +58]) | 255 s (+85.5% [+62, +98]) | 343 s (+124.9%) |
 | cache-protecting SJF | 48.2 s (+25.6% [+13, +38]) | 21.4 s (-21.9% [-31, -11]) | 126 s (+27.0% [+4, +35]) | 410 s (+198.5% [+123, +279]) | 755 s (+395.3%) |
 | pure e2e+1h @20 best | 48.3 s (+25.8% [+15, +37]) | 22.9 s (-16.3% [-25, -4]) | 112 s (+12.8% [-1, +25]) | 397 s (+189.0% [+123, +293]) | 890 s (+484.0%) |
@@ -55,6 +58,7 @@ Policies are compared on the sessions complete under every policy listed, per se
 | plain SJF | 58% | 35% | 0.575 | 0.946 | 1.393 | 9.317 |
 | age200 | 56% | 37% | 0.607 | 0.955 | 1.390 | 8.090 |
 | rel30 | 55% | 37% | 0.649 | 0.976 | 1.386 | 76.604 |
+| LPM (SGLang) | 60% | 34% | 0.560 | 0.946 | 1.431 | 70.830 |
 | LPM + age200 | 62% | 32% | 0.584 | 0.933 | 1.327 | 285.130 |
 | cache-protecting SJF | 59% | 36% | 0.562 | 0.931 | 1.408 | 37.349 |
 | pure e2e+1h @20 best | 57% | 36% | 0.602 | 0.951 | 1.385 | 23.010 |
@@ -67,13 +71,14 @@ Policies are compared on the sessions complete under every policy listed, per se
 | plain SJF | 221 s (-1.3%) | 695 s (-11.0%) | 2,041 s (-9.6%) |
 | age200 | 214 s (-4.2%) | 701 s (-10.3%) | 2,103 s (-6.9%) |
 | rel30 | 218 s (-2.7%) | 746 s (-4.5%) | 2,133 s (-5.6%) |
+| LPM (SGLang) | 208 s (-7.1%) | 689 s (-11.9%) | 1,913 s (-15.3%) |
 | LPM + age200 | 209 s (-6.7%) | 679 s (-13.1%) | 1,934 s (-14.4%) |
 | cache-protecting SJF | 213 s (-4.9%) | 681 s (-12.8%) | 1,894 s (-16.1%) |
 | pure e2e+1h @20 best | 214 s (-4.4%) | 699 s (-10.5%) | 2,019 s (-10.6%) |
 
 ## FreeInference c10
 
-298 sessions complete under every policy (16.6 per seed); per policy FCFS 300, plain SJF 318, age200 315, rel30 304, LPM + age200 329, cache-protecting SJF 342, pure e2e+1h @20 best 333. Median 18 calls per session (mean 31.9, max 203); think time is 29% of FCFS's session time. **Censoring:** the workload's sessions have a median of 26 calls (mean 50), but the long ones hold most of the calls: half of all calls are in sessions of 100 calls or more. The scored sessions have a median of 18: the 4 h window keeps short and medium sessions and loses most long ones, which are scored only when they start early.
+298 sessions complete under every policy (16.6 per seed); per policy FCFS 300, plain SJF 318, age200 315, rel30 304, LPM (SGLang) 333, LPM + age200 329, cache-protecting SJF 342, pure e2e+1h @20 best 333. Median 18 calls per session (mean 31.9, max 203); think time is 29% of FCFS's session time. **Censoring:** the workload's sessions have a median of 26 calls (mean 50), but the long ones hold most of the calls: half of all calls are in sessions of 100 calls or more. The scored sessions have a median of 18: the 4 h window keeps short and medium sessions and loses most long ones, which are scored only when they start early.
 
 **Session time**
 
@@ -83,6 +88,7 @@ Policies are compared on the sessions complete under every policy listed, per se
 | plain SJF | 2,330 s (-5.1% [-8, -3]) | 1,401 s (-3.4% [-9, +3]) | 5,873 s (-9.6% [-17, -1]) | 11,607 s (-4.5% [-11, +1]) | 12,473 s (-4.0%) |
 | age200 | 2,328 s (-5.2% [-8, -3]) | 1,463 s (+0.8% [-10, +8]) | 6,029 s (-7.2% [-14, +2]) | 11,382 s (-6.3% [-7, -1]) | 12,363 s (-4.9%) |
 | rel30 | 2,429 s (-1.1% [-3, +1]) | 1,510 s (+4.1% [-3, +12]) | 6,552 s (+0.9% [-8, +5]) | 12,563 s (+3.4% [-11, +11]) | 13,248 s (+1.9%) |
+| LPM (SGLang) | 2,230 s (-9.2% [-12, -7]) | 1,341 s (-7.6% [-10, +1]) | 5,730 s (-11.8% [-20, -6]) | 10,697 s (-12.0% [-17, -0]) | 13,303 s (+2.3%) |
 | LPM + age200 | 2,241 s (-8.8% [-12, -6]) | 1,439 s (-0.8% [-9, +3]) | 5,792 s (-10.8% [-17, -3]) | 11,049 s (-9.0% [-14, -3]) | 12,390 s (-4.7%) |
 | cache-protecting SJF | 2,227 s (-9.4% [-12, -7]) | 1,338 s (-7.8% [-11, +3]) | 5,802 s (-10.7% [-19, -4]) | 10,888 s (-10.4% [-17, -1]) | 12,203 s (-6.1%) |
 | pure e2e+1h @20 best | 2,227 s (-9.4% [-13, -7]) | 1,347 s (-7.2% [-11, +2]) | 5,651 s (-13.0% [-20, -5]) | 11,069 s (-8.9% [-16, +1]) | 12,460 s (-4.1%) |
@@ -95,6 +101,7 @@ Policies are compared on the sessions complete under every policy listed, per se
 | plain SJF | 1,625 s (-7.2% [-11, -4]) | 921 s (-6.9% [-11, +2]) | 4,299 s (-2.9% [-22, +2]) | 8,096 s (-9.9% [-26, +3]) | 9,994 s (-8.2%) |
 | age200 | 1,623 s (-7.3% [-11, -5]) | 946 s (-4.4% [-13, +5]) | 4,027 s (-9.1% [-21, -4]) | 8,261 s (-8.0% [-15, +9]) | 10,309 s (-5.3%) |
 | rel30 | 1,724 s (-1.5% [-4, +1]) | 1,018 s (+3.0% [-2, +13]) | 4,415 s (-0.3% [-12, +2]) | 8,793 s (-2.1% [-16, +8]) | 10,890 s (-0.0%) |
+| LPM (SGLang) | 1,525 s (-12.9% [-16, -10]) | 955 s (-3.4% [-10, +4]) | 3,802 s (-14.2% [-28, -9]) | 7,251 s (-19.3% [-25, -6]) | 10,169 s (-6.6%) |
 | LPM + age200 | 1,535 s (-12.3% [-16, -9]) | 948 s (-4.1% [-12, +3]) | 3,784 s (-14.6% [-23, -8]) | 7,108 s (-20.9% [-26, -6]) | 9,141 s (-16.1%) |
 | cache-protecting SJF | 1,521 s (-13.1% [-16, -10]) | 857 s (-13.4% [-17, -3]) | 3,812 s (-13.9% [-24, -8]) | 7,258 s (-19.2% [-28, -5]) | 8,851 s (-18.7%) |
 | pure e2e+1h @20 best | 1,521 s (-13.1% [-17, -10]) | 869 s (-12.1% [-17, -3]) | 3,822 s (-13.7% [-23, -7]) | 7,195 s (-19.9% [-24, -4]) | 9,326 s (-14.4%) |
@@ -107,6 +114,7 @@ Policies are compared on the sessions complete under every policy listed, per se
 | plain SJF | 101 s (+76.3% [+43, +114]) | 33.8 s (-33.7% [-39, -20]) | 205 s (+76.5% [+41, +149]) | 1,414 s (+735.5% [+298, +891]) | 1,874 s (+781.4%) |
 | age200 | 66.1 s (+15.2% [+4, +27]) | 33.1 s (-35.2% [-41, -22]) | 177 s (+52.5% [+25, +90]) | 332 s (+96.2% [+78, +133]) | 373 s (+75.3%) |
 | rel30 | 55.4 s (-3.5% [-9, +2]) | 36.0 s (-29.5% [-37, -15]) | 132 s (+13.1% [+1, +23]) | 196 s (+16.0% [+1, +49]) | 267 s (+25.5%) |
+| LPM (SGLang) | 115 s (+100.1% [+71, +139]) | 49.2 s (-3.7% [-14, +14]) | 279 s (+139.8% [+89, +234]) | 1,078 s (+537.0% [+233, +704]) | 1,530 s (+619.6%) |
 | LPM + age200 | 82.4 s (+43.5% [+31, +55]) | 62.0 s (+21.3% [-2, +41]) | 195 s (+67.1% [+45, +86]) | 281 s (+65.9% [+39, +96]) | 326 s (+53.1%) |
 | cache-protecting SJF | 95.9 s (+66.9% [+43, +98]) | 42.7 s (-16.4% [-26, -1]) | 208 s (+79.0% [+57, +131]) | 774 s (+357.6% [+195, +516]) | 1,581 s (+643.4%) |
 | pure e2e+1h @20 best | 83.9 s (+46.2% [+30, +65]) | 47.5 s (-6.9% [-19, +9]) | 207 s (+77.8% [+49, +128]) | 441 s (+160.7% [+115, +302]) | 681 s (+220.3%) |
@@ -118,6 +126,7 @@ Policies are compared on the sessions complete under every policy listed, per se
 | plain SJF | 55% | 37% | 0.702 | 0.972 | 1.289 | 2.910 |
 | age200 | 56% | 38% | 0.704 | 0.976 | 1.341 | 4.053 |
 | rel30 | 47% | 46% | 0.780 | 0.998 | 1.305 | 5.183 |
+| LPM (SGLang) | 64% | 31% | 0.655 | 0.931 | 1.369 | 4.863 |
 | LPM + age200 | 61% | 31% | 0.670 | 0.932 | 1.334 | 4.988 |
 | cache-protecting SJF | 63% | 31% | 0.646 | 0.934 | 1.246 | 5.024 |
 | pure e2e+1h @20 best | 59% | 35% | 0.650 | 0.937 | 1.252 | 2.760 |
@@ -130,6 +139,7 @@ Policies are compared on the sessions complete under every policy listed, per se
 | plain SJF | 452 s (-1.3%) | 1,260 s (-4.1%) | 3,195 s (-9.2%) |
 | age200 | 435 s (-4.8%) | 1,238 s (-5.8%) | 3,227 s (-8.2%) |
 | rel30 | 459 s (+0.2%) | 1,345 s (+2.3%) | 3,402 s (-3.3%) |
+| LPM (SGLang) | 435 s (-4.8%) | 1,190 s (-9.5%) | 2,979 s (-15.3%) |
 | LPM + age200 | 426 s (-6.9%) | 1,182 s (-10.0%) | 3,027 s (-13.9%) |
 | cache-protecting SJF | 442 s (-3.3%) | 1,152 s (-12.3%) | 2,999 s (-14.7%) |
 | pure e2e+1h @20 best | 420 s (-8.1%) | 1,174 s (-10.6%) | 2,998 s (-14.7%) |
